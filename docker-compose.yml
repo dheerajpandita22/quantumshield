@@ -1,34 +1,119 @@
-version: "3.9"
+# ============================================================
+# QuantumShield — Docker Compose (Local Development)
+# NOTE:
+#   - Copy .env.example to .env and set non-default passwords before starting.
+#   - PostgreSQL and Redis bind strictly to 127.0.0.1 (localhost) for dev access.
+#   - The FastAPI container is available under the "full" profile:
+#       docker compose --profile full up
+# ============================================================
 
 services:
+
+  # ----------------------------------------------------------
+  # PostgreSQL — primary database
+  # ----------------------------------------------------------
   postgres:
     image: postgres:16-alpine
     container_name: qs_postgres
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-quantumshield}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-quantumshield}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infrastructure/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./infrastructure/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - quantumshield_internal
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quantumshield}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-quantumshield} -d $${POSTGRES_DB:-quantumshield}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
+  # ----------------------------------------------------------
+  # Redis — job queue and cache (password-authenticated)
+  # ----------------------------------------------------------
   redis:
     image: redis:7-alpine
     container_name: qs_redis
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set (see .env.example)}
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - quantumshield_internal
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 5s
+
+  # ----------------------------------------------------------
+  # FastAPI backend (optional containerised mode via --profile full)
+  # ----------------------------------------------------------
+  api:
+    profiles:
+      - full
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    container_name: qs_api
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-false}
+      HOST: 0.0.0.0
+      PORT: 8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quantumshield}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-quantumshield}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
+      QUANTUM_BACKEND: ${QUANTUM_BACKEND:-aer_simulator}
+      QUANTUM_SHOTS: ${QUANTUM_SHOTS:-1024}
+      QUANTUM_MAX_QUBITS: ${QUANTUM_MAX_QUBITS:-32}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set (see .env.example)}
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - quantumshield_internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  quantumshield_internal:
+    driver: bridge
 
 volumes:
   postgres_data:
+  redis_data:

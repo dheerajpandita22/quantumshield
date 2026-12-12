@@ -1,15 +1,19 @@
-fastapi>=0.115.0,<1.0.0
-uvicorn[standard]>=0.30.0,<1.0.0
-pydantic>=2.7.0,<3.0.0
-pydantic-settings>=2.3.0,<3.0.0
-python-dotenv>=1.0.0,<2.0.0
-structlog>=24.0.0,<27.0.0
+# QuantumShield Backend — Python Dependencies
+# Pinned to tested, mutually compatible versions (Python >=3.11).
 
-# Quantum
-qiskit>=1.3.0,<3.0.0
-qiskit-aer>=0.15.0,<1.0.0
+# Web / API
+fastapi==0.136.1
+uvicorn[standard]==0.46.0
+pydantic==2.13.3
+pydantic-settings==2.14.0
+python-dotenv==1.2.2
+structlog==26.1.0
+
+# Quantum (Qiskit 2.x + compatible Qiskit Aer)
+qiskit==2.6.2
+qiskit-aer==0.18.2
 
 # Testing
-pytest>=8.0.0,<10.0.0
-pytest-asyncio>=0.23.0,<2.0.0
-httpx>=0.27.0,<1.0.0
+pytest==9.1.1
+pytest-asyncio==1.4.0
+httpx==0.28.1
